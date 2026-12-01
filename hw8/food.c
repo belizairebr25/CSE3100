@@ -8,7 +8,6 @@
 #define MAX 10
 
 enum {WAIT, READY};
-enum {BURGER, FRIES, DRINK, WAIT};
 
 void die(char *s){
 	if(errno)
@@ -55,20 +54,26 @@ void add_to_buffer(int item, int col, two_d_buffer *p)
 	//add item to buffer
 	p->buf[p->counts[col]][col] = item;
 	p->counts[col] += 1;
-	for(int i = 0; i < 3; i++){
-		if(p->counts[i] == (MAX - 1))
-			p->p_status = WAIT;
-	}
+	
 	//signal to any waiting consumers that there are three items in the buffer
 	if(p->counts[0] > 0
-		|| p->counts[1] > 0 
-		|| p->counts[2] > 0){
-		p->c_status = col; //set to burger fry or drink
+		&& p->counts[1] > 0 
+		&& p->counts[2] > 0){
+		p->c_status = READY; //ready if three items in buffer
 		if(pthread_cond_broadcast(&p->consume_cond) != 0)
 			die("broadcast fail");
 	} else {
 		p->c_status = WAIT; //wait if no items filled yet	
 	}
+	//check if room for more production	
+	p->p_status = WAIT;
+	for(int i = 0; i < 3; i++){
+		if(p->counts[i] < p->size) {
+			p->p_status = READY;
+			break;
+		}
+	}
+
 	//unlock the mutex
 	if(pthread_mutex_unlock(&p->mutex) != 0)
 		die("unlock fail");
@@ -89,35 +94,36 @@ void remove_from_buffer(int *a, int *b, int *c, two_d_buffer *p)
 	//find last filled row if all three there
 	//take the items and update counts
 	//possible deadlock if done making burgers and get here ect
-	while(BURGER){
+	while(p->c_status != READY){
 		if(pthread_cond_wait(&p->consume_cond, &p->mutex) != 0)
 			die("wait fail");
 	}
-	//get burger
-	*a = p->buf[p->counts[0] - 1][0];
+	//get food
+	*a = p->buf[0][0];
+	*b = p->buf[0][1];
+	*c = p->buf[0][2];
 	
-	while(!FRIES){
-		if(pthread_cond_wait(&p->consume_cond, &p->mutex) != 0)
-			die("wait fail");
+	for(int col = 0; col < 3; col++){
+		for(int row = 0; row < p->counts[col] - 1; row++){
+			p->buf[row][col] = p->buf[row + 1][col];
+		}
+		p->counts[col] -= 1;
 	}
-	//get fries
-	*b = p->buf[p->counts[1] - 1][1];
-	
-	while(DRINK){
-		if(pthread_cond_wait(&p->consume_cond, &p->mutex) != 0)
-			die("wait fail");
-	}
-	//get drink
-	*c = p->buf[p->counts[2] - 1][2];
-	
-	for(int i = 0; i < 3; i++){
-		p->counts[i] -= 1;
+	//check if nothing left
+	if(p->counts[0] > 0
+		&& p->counts[1] > 0
+		&& p->counts[2] > 0){
+		p->c_status = READY;
+		if(pthread_cond_broadcast(&p->consume_cond) != 0)
+			die("broadcast fail");
+	} else {
+		p->c_status = WAIT;
 	}
 
 	//signal to producer that space available
 	p->p_status = READY;
 	if(pthread_cond_broadcast(&p->produce_cond) != 0)
-		die("signal fail");
+		die("broadcast fail");
 	//unlock mutex
 	if(pthread_mutex_unlock(&p->mutex) != 0)
 		die("unlock fail");
@@ -187,7 +193,7 @@ void* thread_produce(void* threadarg)
 	two_d_buffer *q = my_data->q;
 
 	int done = 0;
-	node *active_items[2];
+	node *active_items[3];
 	while(!done)
 	{
 		//fill in code below
