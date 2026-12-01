@@ -8,6 +8,7 @@
 #define MAX 10
 
 enum {WAIT, READY};
+enum {BURGER, FRIES, DRINK, WAIT};
 
 void die(char *s){
 	if(errno)
@@ -41,7 +42,7 @@ typedef struct {
 
 void add_to_buffer(int item, int col, two_d_buffer *p)
 {
-	//TODO
+	//TODO only make consumer wait if buffer is completely empty
 	//fill in code below
 	//lock mutex
 	if(pthread_mutex_lock(&p->mutex) != 0)
@@ -59,12 +60,14 @@ void add_to_buffer(int item, int col, two_d_buffer *p)
 			p->p_status = WAIT;
 	}
 	//signal to any waiting consumers that there are three items in the buffer
-	if(p->counts[0] == p->counts[1] && p->counts[1] == p->counts[2]){
-		p->c_status = READY;
-		if(pthread_cond_signal(&p->consume_cond) != 0)
-			die("signal fail");
+	if(p->counts[0] > 0
+		|| p->counts[1] > 0 
+		|| p->counts[2] > 0){
+		p->c_status = col; //set to burger fry or drink
+		if(pthread_cond_broadcast(&p->consume_cond) != 0)
+			die("broadcast fail");
 	} else {
-		p->c_status = WAIT; //wait if 3 items not filled yet	
+		p->c_status = WAIT; //wait if no items filled yet	
 	}
 	//unlock the mutex
 	if(pthread_mutex_unlock(&p->mutex) != 0)
@@ -85,10 +88,28 @@ void remove_from_buffer(int *a, int *b, int *c, two_d_buffer *p)
 	}
 	//find last filled row if all three there
 	//take the items and update counts
+	//possible deadlock if done making burgers and get here ect
+	while(BURGER){
+		if(pthread_cond_wait(&p->consume_cond, &p->mutex) != 0)
+			die("wait fail");
+	}
+	//get burger
 	*a = p->buf[p->counts[0] - 1][0];
+	
+	while(!FRIES){
+		if(pthread_cond_wait(&p->consume_cond, &p->mutex) != 0)
+			die("wait fail");
+	}
+	//get fries
 	*b = p->buf[p->counts[1] - 1][1];
+	
+	while(DRINK){
+		if(pthread_cond_wait(&p->consume_cond, &p->mutex) != 0)
+			die("wait fail");
+	}
+	//get drink
 	*c = p->buf[p->counts[2] - 1][2];
-
+	
 	for(int i = 0; i < 3; i++){
 		p->counts[i] -= 1;
 	}
