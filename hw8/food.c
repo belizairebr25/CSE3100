@@ -95,7 +95,7 @@ void remove_from_buffer(int *a, int *b, int *c, two_d_buffer *p)
 
 	//signal to producer that space available
 	p->p_status = READY;
-	if(pthread_cond_signal(&p->produce_cond) != 0)
+	if(pthread_cond_broadcast(&p->produce_cond) != 0)
 		die("signal fail");
 	//unlock mutex
 	if(pthread_mutex_unlock(&p->mutex) != 0)
@@ -175,10 +175,9 @@ void* thread_produce(void* threadarg)
 			die("lock fail");
 		
 		for(int i = 0; i < 3; i++){
-			//TODO: fix refrencing warning
 			active_items[i] = remove_first(&p->head, &p->tail);
 			//mutex is held for all 3 item ops, gaurenteed 3 multiple
-			if(active_items[i] == NULL) //TODO: verify refrencing error fix
+			if(active_items[i] == NULL)
 				done = 1;
 		}
 		
@@ -188,16 +187,16 @@ void* thread_produce(void* threadarg)
 		if(!done){
 			//prepare the items
 			for(int i = 0; i < 3; i++){
-				prepare(active_items[i]->v); //TODO: same verifiaction referencing
+				prepare(active_items[i]->v);
 				//write finished item to shared buffer
 				//column should coorespond to i
-				add_to_buffer(active_items[i]->v, i, q); //TODO: refrencing verif
+				add_to_buffer(active_items[i]->v, i, q);
 				//update count for this thread
 				my_data->total += 1;
+				free(active_items[i]);
 			}
 		}
 	 }
-		//TODO report count back
 		if(pthread_mutex_lock(&my_data->counter->mutex) != 0)
 			die("lock fail");
 		my_data->counter->count += my_data->total;
