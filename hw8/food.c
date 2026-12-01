@@ -47,7 +47,7 @@ void add_to_buffer(int item, int col, two_d_buffer *p)
 	if(pthread_mutex_lock(&p->mutex) != 0)
 		die("lock fail");
 	//wait for buffer to not be full
-	while(p->p_status != READY){
+	while(p->counts[col] >= p->size){
 		if(pthread_cond_wait(&p->produce_cond, &p->mutex) != 0)
 			die("wait fail");
 	}
@@ -87,13 +87,6 @@ void remove_from_buffer(int *a, int *b, int *c, two_d_buffer *p)
 	if(pthread_mutex_lock(&p->mutex) != 0)
 		die("lock fail");
 	//wait for c_status
-	while(p->c_status != READY){
-		if(pthread_cond_wait(&p->consume_cond, &p->mutex) != 0)
-			die("wait fail");
-	}
-	//find last filled row if all three there
-	//take the items and update counts
-	//possible deadlock if done making burgers and get here ect
 	while(p->c_status != READY){
 		if(pthread_cond_wait(&p->consume_cond, &p->mutex) != 0)
 			die("wait fail");
