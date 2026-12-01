@@ -4,7 +4,7 @@
 #include <unistd.h>
 #include <assert.h>
 #include "linked-list.h"
-
+#include <errno.h>
 #define MAX 10
 
 enum {WAIT, READY};
@@ -16,6 +16,11 @@ void die(char *s){
 		fprintf(stderr, "Error: %s\n", s);
 	exit(EXIT_FAILURE);
 }
+
+typedef struct {
+	int count;
+	pthread_mutex_t mutex;
+} count_t;
 
 typedef struct {
     node    *head, *tail;
@@ -50,7 +55,7 @@ void add_to_buffer(int item, int col, two_d_buffer *p)
 	p->buf[p->counts[col]][col] = item;
 	p->counts[col] += 1;
 	for(int i = 0; i < 3; i++){
-		if(p->counts == (MAX - 1)
+		if(p->counts[i] == (MAX - 1))
 			p->p_status = WAIT;
 	}
 	//signal to any waiting consumers that there are three items in the buffer
@@ -75,16 +80,17 @@ void remove_from_buffer(int *a, int *b, int *c, two_d_buffer *p)
 		die("lock fail");
 	//wait for c_status
 	while(p->c_status != READY){
-		if(pthread_cond_wait(&p->consume_cond, &arg->mutex) != 0)
+		if(pthread_cond_wait(&p->consume_cond, &p->mutex) != 0)
 			die("wait fail");
 	}
+	//find last filled row if all three there
 	//take the items and update counts
-	a = p->buf[p->counts[0]];
-	b = p->buf[p->counts[1]];
-	c = p->buf[p->counts[2]];
+	*a = p->buf[p->counts[0] - 1][0];
+	*b = p->buf[p->counts[1] - 1][1];
+	*c = p->buf[p->counts[2] - 1][2];
 
 	for(int i = 0; i < 3; i++){
-		p->counts -= 1;
+		p->counts[i] -= 1;
 	}
 
 	//signal to producer that space available
@@ -106,6 +112,7 @@ struct thread_data
 	int id;
     	list_t *p;                  
     	two_d_buffer *q;
+		count_t *counter;
 	int total;			//total items produced by a producer
 	pthread_barrier_t *p_barrier;
 };
@@ -123,16 +130,16 @@ void* thread_consume(void* threadarg)
 	node *n2 = create_node(1);
 	node *n3 = create_node(2);
 	
-	//TODO
 	//fill in code below to add n1, n2, and n3 to the linked-list pointed by p
 	//lock the mutex
 	if(pthread_mutex_lock((&p->mutex)) != 0)
 		die("lock fail");
 		
 	//add nodes to ll
-	add_last(p->head, p->tail, n1);
-	add_last(p->head, p->tail, n2);
-	add_last(p->head, p->tail, n3);
+	//TODO: fix refrencing warning
+	add_last(&p->head, &p->tail, n1);
+	add_last(&p->head, &p->tail, n2);
+	add_last(&p->head, &p->tail, n3);
 	
 	//unlock ll, we are done ordering
 	if(pthread_mutex_unlock(&p->mutex) != 0)
@@ -159,19 +166,19 @@ void* thread_produce(void* threadarg)
 	two_d_buffer *q = my_data->q;
 
 	int done = 0;
-	node active_items[2];
+	node *active_items[2];
 	while(!done)
 	{
-		//TODO
 		//fill in code below
 		//need to retreive order from ll if not done
 		if(pthread_mutex_lock(&p->mutex) != 0)
 			die("lock fail");
 		
 		for(int i = 0; i < 3; i++){
-			active_items[i] = remove_first(p->head, p->tail);
+			//TODO: fix refrencing warning
+			active_items[i] = remove_first(&p->head, &p->tail);
 			//mutex is held for all 3 item ops, gaurenteed 3 multiple
-			if(active_items[i] == NULL)
+			if(active_items[i] == NULL) //TODO: verify refrencing error fix
 				done = 1;
 		}
 		
@@ -181,14 +188,22 @@ void* thread_produce(void* threadarg)
 		if(!done){
 			//prepare the items
 			for(int i = 0; i < 3; i++){
-				prepare(active_items[i]->v);
+				prepare(active_items[i]->v); //TODO: same verifiaction referencing
 				//write finished item to shared buffer
 				//column should coorespond to i
-				add_to_buffer(active_items[i]->v, i, q);
-				//TODO: update produced items count but no lock on that shared data?
+				add_to_buffer(active_items[i]->v, i, q); //TODO: refrencing verif
+				//update count for this thread
+				my_data->total += 1;
 			}
 		}
 	 }
+		//TODO report count back
+		if(pthread_mutex_lock(&my_data->counter->mutex) != 0)
+			die("lock fail");
+		my_data->counter->count += my_data->total;
+		if(pthread_mutex_unlock(&my_data->counter->mutex) != 0)
+			die("lock fail");
+	
         pthread_exit(NULL);
 }
 int main(int argc, char *argv[])
@@ -207,13 +222,23 @@ int main(int argc, char *argv[])
 	list_t *p = (list_t *)malloc(sizeof(list_t));
 	if(p==NULL)
 	{
-		perror("Cannot allocate memeory.\n");
+		perror("Cannot allocate memory.\n");
 		return -1;
 	}
 	p->head = NULL;
 	p->tail = NULL;
 	pthread_mutex_init(&p->mutex, NULL);
-  
+  	
+	//init counter struct
+	count_t *counter = (count_t *)malloc(sizeof(count_t));
+	if (counter==NULL){
+		perror("cannot allocate memory.\n");
+		return -1;
+	}
+
+	counter->count = 0;
+	pthread_mutex_init(&counter->mutex, NULL);
+
 	//initilize the 2d buffer
 	two_d_buffer *q = malloc(sizeof(two_d_buffer));
         q->size = size;
@@ -236,6 +261,7 @@ int main(int argc, char *argv[])
 		thread_data_array[t].p = p;
 		thread_data_array[t].q = q;
 		thread_data_array[t].total = 0;
+		thread_data_array[t].counter = counter;
 		thread_data_array[t].p_barrier = &barrier;
 		//TODO
 		//complete the following line of code
@@ -252,6 +278,7 @@ int main(int argc, char *argv[])
                 thread_data_array[n_consumer + t].p = p;
                 thread_data_array[n_consumer + t].q = q;
 		thread_data_array[n_consumer + t].total = 0;
+		thread_data_array[n_consumer + t].counter = counter;
 		thread_data_array[n_consumer + t].p_barrier = &barrier;
 		//TODO
 		//complete the follow line of code
@@ -274,8 +301,8 @@ int main(int argc, char *argv[])
 	int total = 0;
 	//TODO
 	//fill in code below
-	
-
+	//read back the total items produced count
+	total = counter->count;
 	printf("total = %d\n", total);
  
     	pthread_mutex_destroy(&p->mutex);
@@ -285,7 +312,7 @@ int main(int argc, char *argv[])
 	pthread_cond_destroy(&q->consume_cond);
 	pthread_cond_destroy(&q->produce_cond);
 	free(q);
-
+	free(counter);
 	pthread_barrier_destroy(&barrier);	
     	return 0;
 }
