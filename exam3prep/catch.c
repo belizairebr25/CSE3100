@@ -31,11 +31,45 @@ typedef struct {
 
 typedef struct {
 	int id;
+	struct *office_t office;
 	pthread_barrier_t *barrier;
 } student_data;
 
 void *student_threadf(void *threadarg){
+	struct student_data* my_data = (struct student_data*) threadarg;
+	if(pthread_mutex_lock(&my_data->office->mutex) != 0)
+		die("lock fail");
+	pthread_barrier_t *barrier = my_data->office->barrier;
+	if(pthread_mutex_unlock(&my_data->office->barrier) != 0)
+		die("unlock fail");
+	pthread_barrier_wait(barrier); //TODO maybe no barrier is good
 	
+	//try to fill seats if not taken
+	if(pthread_mutex_lock(&my_data->office->mutex) != 0)
+		die("lock fail");
+
+	printf("Student %d knocks the door", my->data->id);
+
+	if(my_data->office->waiting_student == -1){
+		my_data->office->waiting_student = my_data->id
+	} else {
+		printf("Student %d leaves because no chairs left to wait", my_data->id);
+		pthread_exit(NULL);
+	}
+	//by this point only waiting students left
+	printf("Student %d is waiting in the chair", my_data->id);
+
+	while(my_data->office->active_student != -1){
+		if(pthread_cond_wait(&my_data->office->student_cond, &my_data->office->mutex) != 0)
+			die("wait fail");
+	}
+	
+	//now we are active student and have mutex, 
+		if(pthread_mutex_unlock(&my_data->office->mutex) != 0)
+			die("unlock fail");
+		
+		pthread_exit(NULL);
+
 }
 
 void professor(*struct office_t office){
@@ -95,6 +129,7 @@ int main(int argc, char *argv[]){
 	//create students
 	for(int i = 0; i < num_students; i++){
 		student_data_array[t].id = t;
+		student_data_array[t].office = &office;
 		student_data_array[t].barrier = &barrier;
 		int rc = pthead_create(&threads[t], NULL, student_threadf, &student_data_array[t]);
 			if(rc)
