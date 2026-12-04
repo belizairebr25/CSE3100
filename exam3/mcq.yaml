@@ -1,0 +1,22 @@
+Threads in same process share:
+	globals,
+	heap memory,
+	open file descriptors,
+	process resources
+
+Each thread has it's own:
+	stack
+	registers
+	program counter
+	thread ID
+
+Threads in different processes:
+	cannot migrate between processes
+	do not share an address space
+	returning from a thread function including main exits()
+	
+Conditionals:
+	signal wakes one thread max
+	broadcast wakes all currently waiting threads
+	sent signals are saved for future waiters
+	threads can wake up without a signal
