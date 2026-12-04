@@ -152,7 +152,7 @@ int main(int argc, char *argv[]){
 			die("join fail");
 	}
 	//get sum
-	int sum;
+	int sum = 0;
 	curr_t *curr = malloc(sizeof(curr_t));
 		if(curr == 0)
 			die("malloc fail");
