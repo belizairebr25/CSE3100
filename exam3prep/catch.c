@@ -3,7 +3,6 @@
 #include <stdlib.h>
 #include <unistd.h>
 #include <assert.h>
-#include "linked-list.h"
 #include <errno.h>
 #define NUM_ARGS 3 //change based on assignment; placeholder value
 void die(char * s){
@@ -13,8 +12,8 @@ void die(char * s){
 		fprintf(stderr, "Error: %s\n", s);
 	exit(EXIT_FAILURE);
 }
-void random_sleep(int seed){
-	sleep(rand(seed) %5 + 1);
+void random_sleep(){
+	sleep(rand() %5 + 1);
 }
 
 typedef struct {
@@ -31,16 +30,16 @@ typedef struct {
 
 typedef struct {
 	int id;
-	struct *office_t office;
+	office_t *office;
 	pthread_barrier_t *barrier;
 } student_data;
 
 void *student_threadf(void *threadarg){
-	struct student_data* my_data = (struct student_data*) threadarg;
+	student_data* my_data = (student_data*) threadarg;
 	if(pthread_mutex_lock(&my_data->office->mutex) != 0)
 		die("lock fail");
 	pthread_barrier_t *barrier = my_data->office->barrier;
-	if(pthread_mutex_unlock(&my_data->office->barrier) != 0)
+	if(pthread_mutex_unlock(&my_data->office->mutex) != 0)
 		die("unlock fail");
 	pthread_barrier_wait(barrier); //TODO maybe no barrier is good
 	
@@ -48,10 +47,14 @@ void *student_threadf(void *threadarg){
 	if(pthread_mutex_lock(&my_data->office->mutex) != 0)
 		die("lock fail");
 
-	printf("Student %d knocks the door", my->data->id);
+	printf("Student %d knocks the door", my_data->id);
+	if(my_data->office->done){
+		printf("Student %d leaves because no more consultations today", my_data->id);
+		pthread_exit(NULL);
+	}
 
 	if(my_data->office->waiting_student == -1){
-		my_data->office->waiting_student = my_data->id
+		my_data->office->waiting_student = my_data->id;
 	} else {
 		printf("Student %d leaves because no chairs left to wait", my_data->id);
 		pthread_exit(NULL);
@@ -63,16 +66,24 @@ void *student_threadf(void *threadarg){
 		if(pthread_cond_wait(&my_data->office->student_cond, &my_data->office->mutex) != 0)
 			die("wait fail");
 	}
-	
-	//now we are active student and have mutex, 
-		if(pthread_mutex_unlock(&my_data->office->mutex) != 0)
-			die("unlock fail");
+
+	if(my_data->office->done)
+		printf("Student %d leaves because no more consultations today", my_data->id);
+	else {
+		my_data->office->active_student = my_data->id;
+		if(pthread_cond_broadcast(&my_data->office->prof_cond) != 0)
+             die("broadcast fail");
+	}
+
+	//exit
+	if(pthread_mutex_unlock(&my_data->office->mutex) != 0)
+		die("unlock fail");
 		
-		pthread_exit(NULL);
+	pthread_exit(NULL);
 
 }
 
-void professor(*struct office_t office){
+void professor(office_t *office){
 	//open office struct
 	//TODO check pointer level
 	if(pthread_mutex_lock(&office->mutex) != 0)
@@ -83,70 +94,83 @@ void professor(*struct office_t office){
 	//wait for threads
 	pthread_barrier_wait(barrier);
 	//wait for seat to fill
-	while(!&office->done){
+	while(!office->done){
 		if(pthread_mutex_lock(&office->mutex) != 0)
 			die("lock fail");
-		while(&office->active_student == -1 && office->waiting_student == -1){
+		while(office->active_student == -1){
 			if(pthread_cond_wait(&office->prof_cond, &office->mutex) != 0)
 				die("wait fail");
 		}
 	
 		//by this point we have the mutex and a student in the active seat, 
 		//as well as a student in the waiting seat
-		random_sleep(office->seed); //TODO add seed to office and init
+		office->student_count++;
+		printf("Professor is talking to student %d, consultation %d", office->active_student, office->student_count);
+		random_sleep(); 
+		printf("Professor is done talking to student %d", office->student_count);
 		office->active_student = -1; //student can terminate when it has the active seat
-		office->student_cond = 1; //waiting student can move up, entering student can wait
+		if(office->student_count == office->max)
+			office->done = 1;
+
 		if(pthread_cond_broadcast(&office->student_cond) != 0)
 			die("broadcast fail");
 		if(pthread_mutex_unlock(&office->mutex) != 0)
 			die("unlock fail");
 	}
+	
 }
 
 int main(int argc, char *argv[]){
 	if(argc < NUM_ARGS) {
-		printf("usage: %s <arguments> did you forget to change the NUM_ARGS macro?". argv[0]);
+		printf("usage: %s <arguments> did you forget to change the NUM_ARGS macro?", argv[0]);
 		return -1;
 	}
 	//code goes here
-	int seed = argv[1];
-	int num_students = argv[2]
-	int max = argv[3]	
+	int seed = atoi(argv[1]);
+	srand(seed);
+	int num_students = atoi(argv[2]);
+	int max = atoi(argv[3]);	
 	pthread_barrier_t barrier;
+	pthread_barrier_init(&barrier, NULL, num_students + 1);
 
 	//init office struct
-	struct office_t office; 
-	office.student_count = 0;
-	office.max = max;
-	office.waiting_student = -1;
-	office.active_student = -1;
-	office.barrier = &barrier;
-	pthread_mutex_init(&office.mutex, NULL);
+	office_t *office = malloc(sizeof(office_t));
+		if(office==NULL)
+			die("malloc fail"); 
+	office->student_count = 0;
+	office->max = max;
+	office->waiting_student = -1;
+	office->active_student = -1;
+	office->barrier = &barrier;
+	office->done = 0;
+	pthread_cond_init (&office->prof_cond, NULL);
+	pthread_cond_init (&office->student_cond, NULL);
+	pthread_mutex_init(&office->mutex, NULL);
 
 	pthread_t threads[num_students];
-	struct student_data_array[num_students];
+	student_data student_data_array[num_students];
 
 	//create students
 	for(int i = 0; i < num_students; i++){
-		student_data_array[t].id = t;
-		student_data_array[t].office = &office;
-		student_data_array[t].barrier = &barrier;
-		int rc = pthead_create(&threads[t], NULL, student_threadf, &student_data_array[t]);
+		student_data_array[i].id = i;
+		student_data_array[i].office = office;
+		student_data_array[i].barrier = &barrier;
+		int rc = pthread_create(&threads[i], NULL, student_threadf, &student_data_array[i]);
 			if(rc)
 				die("create fail");
 	}
 
-	professor(&office); //TODO check pointer level
+	professor(office); //TODO check pointer level
 	
 	for(int i = 0; i < num_students; i++){
 		int rc = pthread_join(threads[i], NULL);
 		if(rc)
-			die("join fail")
+			die("join fail");
 	}
 
-	pthread_mutex_destroy(&office.mutex);
-	pthread_cond_destroy(&office.prof_cond);
-	pthread_cond_destroy(&office.student_cond);
+	pthread_mutex_destroy(&office->mutex);
+	pthread_cond_destroy(&office->prof_cond);
+	pthread_cond_destroy(&office->student_cond);
 	pthread_barrier_destroy(&barrier);
 	return 0;
 }
