@@ -1,4 +1,4 @@
-TARGETS=main
+TARGETS=solution
 CC=gcc
 CFLAGS=-Wall -g -pthread -std=gnu99
 
