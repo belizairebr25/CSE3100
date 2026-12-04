@@ -1,0 +1,119 @@
+#include <pthread.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <unistd.h>
+#include <assert.h>
+#include <errno.h>
+#define lock(m) do {if (pthread_mutex_lock(m) != 0) die("lock fail"); } while(0)
+#define unlock(m) do {if (pthread_mutex_unlock(m) != 0) die("unlock fail"); } while(0)
+#define wait(c, m) do {if (pthread_cond_wait(c, m) != 0) die("wait fail"); } while(0)
+#define signal(c) do {if (pthread_cond_signal(c) != 0) die("signal fail"); } while(0)
+#define broadcast(c) do {if (pthread_cond_broadcast(c) != 0) die("broadcast fail"); } while(0)
+#define MAX 65536
+#define NUM_ARGS 2 //change based on assignment; placeholder value
+
+void die(char * s){
+	perror(s);
+	exit(EXIT_FAILURE);
+}
+
+typedef struct{
+	int *arr;
+	int capacity;
+	int index;
+	pthread_mutex_t mutex;
+}list_t;
+
+typedef struct{
+	int id;
+	list_t *list;
+	int element;
+	pthread_barrier_t *barrier;
+}thread_data_t;
+
+void append(list_t *list, int element){
+	//realloc if too big
+	if(list->index == list->capacity){
+		list->capacity *= 2;
+		int *temp = realloc(list->arr, list->capacity * sizeof(int));
+		if(temp == NULL){
+			free(list->arr);
+			die("malloc fail");
+		}
+		list->arr = temp;
+	}
+	//append element
+	list->arr[list->index++] = element;
+}
+
+void *thread_worker(void *threadarg){
+	thread_data_t* my_data = (thread_data_t*) threadarg;
+	list_t* list = (list_t*) my_data->list;
+	//init stuff
+	lock(&list->mutex);
+	pthread_barrier_t *barrier = my_data->barrier;
+	//append element
+	append(list, my_data->element);
+	unlock(&list->mutex);
+	//wait for everyone else to append
+	pthread_barrier_wait(barrier); 
+	//exit
+	free(my_data);
+	pthread_exit(NULL);	
+}
+
+int main(int argc, char *argv[]){
+	if(argc < NUM_ARGS) {
+		printf("usage: %s <arguments> did you forget to change the NUM_ARGS macro?", argv[0]);
+		return -1;
+	}
+	int args[NUM_ARGS - 1];
+	for(int i = 0; i < NUM_ARGS - 1; i++){
+		args[i] = atoi(argv[i + 1]);
+	}
+	//args[0] is first parameter after ./program name
+	//TODO init params
+	int num_threads = args[0];//TODO actualize
+
+	pthread_barrier_t barrier;
+	pthread_barrier_init(&barrier, NULL, num_threads);
+
+	list_t * list = malloc(sizeof(list_t));
+	if(list == NULL)
+		die("malloc fail");
+	list->capacity = 10; //TODO starting size actualize
+	list->index = 0; 
+	int *arr = malloc(list->capacity * sizeof(int));
+	list->arr = arr;
+	pthread_mutex_init(&list->mutex, NULL);
+	
+	pthread_t threads[num_threads];
+	for(int i = 0; i < num_threads; i++){
+		thread_data_t *thread_data = malloc(sizeof(thread_data_t));
+		if(thread_data == NULL)
+			die("malloc fail");
+		thread_data->id = i;
+		thread_data->list = list;
+		thread_data->element = i * 3; //TODO what value does each thread put
+		thread_data->barrier = &barrier;
+		//make threads
+		if(pthread_create(&threads[i], NULL, thread_worker, thread_data) != 0){
+			free(thread_data);
+			die("thread create fail");
+		}
+	}
+
+	for(int i = 0; i < num_threads; i++){
+		if(pthread_join(threads[i], NULL) != 0)
+			die("join fail");
+	}
+	//TODO what do we do with list
+	for(int i = 0; i < list->index; i++){
+		printf("output %d\n", list->arr[i]);
+	}
+	pthread_barrier_destroy(&barrier);
+	pthread_mutex_destroy(&list->mutex);
+	free(list->arr);
+	free(list);
+	return 0;
+}
