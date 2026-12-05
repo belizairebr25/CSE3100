@@ -172,7 +172,7 @@ void * thread_main(void * arg_in)
     //thread c
 	thread_arg_t *arg = arg_in;
     int sockfd = arg->sockfd; 
-
+	
     gmn_t   gmn;
 
     gmn_init(&gmn, arg->random_value);
@@ -185,9 +185,53 @@ void * thread_main(void * arg_in)
     //      send the result and, if the guess is correct, send the final message
     //  clean up: close FD and free memory. 
     //  Do clean up on error. See the demo code.
-	
 	//send max
-    return NULL;
+	int max = MAX_VALUE;
+	char msg_buf[64]; //for integer + \n
+	int n;
+	n = snprintf(msg_buf, sizeof(msg_buf), "%d\n", max);
+	send_all(sockfd, msg_buf, n);
+
+	while(1){	
+		//receive guess
+		int s;
+		if(recv_lines(sockfd, msg_buf, sizeof(msg_buf)) != 0){
+			close(sockfd);
+			free(arg);
+			pthread_exit(NULL);
+		}
+		if(sscanf(msg_buf, "%d\n", &s) != 1){
+			close(sockfd);
+			free(arg);
+			pthread_exit(NULL);
+		}
+	
+		int rv = gmn_check(&gmn, s);
+		if(rv == 0){
+			//send final messages
+			if(send_all(sockfd, "0\n", 2) != 0){
+				close(sockfd);
+				free(arg);
+				pthread_exit(NULL);
+			}
+
+			if(send_str(sockfd, gmn_get_message(&gmn)) != 0){	
+				free(arg);	
+				close(sockfd);
+				pthread_exit(NULL);
+			}
+		} else {
+			//nope
+			n = snprintf(msg_buf, sizeof(msg_buf), "%d\n", rv);
+			if(send_all(sockfd, msg_buf, n)){
+				close(sockfd);
+				free(arg);
+				pthread_exit(NULL);
+
+			}
+		}
+	}
+	pthread_exit(NULL);
 }
 
 int create_handler(int new_fd, int r) 

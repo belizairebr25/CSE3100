@@ -130,6 +130,47 @@ int main(int argc, char *argv[])
      *      adjust min or max if necessary
      *  print the final message, which may or may not be received with "0\n"
      *  */
+	char msg_buf[64];
+	char final_buf[100];
+
+	if(recv_lines(sockfd, msg_buf, sizeof(msg_buf)) != 0)
+		return 1;
+	if(sscanf(msg_buf, "%d\n", &max) != 1)
+		return 1;	
+	guess = max / 2;
+	
+	if(send_int(sockfd, guess) != 0)
+		return 1;
+	printf("%d\n", max);
+	rv = 1;
+	while(rv != 0){
+		printf("My guess: %d\n", guess);
+		if(recv_lines(sockfd, msg_buf, sizeof(msg_buf)) != 0)
+			return 1;
+		if(sscanf(msg_buf, "%d\n", &rv) != 1)
+			return 1;
+		printf("%d\n", rv);
+		if(rv == 0){
+			//print final message if any
+			if(recv_lines(sockfd, final_buf, sizeof(final_buf)) != 0)
+				return 1;
+
+			printf("%s", final_buf);			
+			close(sockfd);
+			return 0;
+		} else if(rv > 0){
+			min = guess + 1;
+			guess = (max + min) / 2;
+		} else {
+			max = guess;
+			guess = (max + min) / 2;
+		}
+		
+		if(send_int(sockfd, guess) != 0)
+			return 1;
+		
+	}
+	
 
     close(sockfd);
     return 0;
