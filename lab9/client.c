@@ -150,19 +150,23 @@ int main(int argc, char *argv[])
 		if(sscanf(msg_buf, "%d\n", &rv) != 1)
 			return 1;
 		printf("%d\n", rv);
-		if(rv == 0){
-			//print final message if any
-			if(recv_lines(sockfd, final_buf, sizeof(final_buf)) != 0)
-				return 1;
-
-			printf("%s", final_buf);			
-			close(sockfd);
-			return 0;
+		if (rv == 0) {
+	    	// final message may already be in msg_buf, after the first newline
+	    	char *rest = strchr(msg_buf, '\n');
+    		if (rest && *(rest + 1) != '\0') {
+        		printf("%s", rest + 1);
+    		} else {
+        		if (recv_lines(sockfd, final_buf, sizeof(final_buf)) != 0)
+            		return 1;
+        		printf("%s", final_buf);
+    		}
+    		close(sockfd);
+    		return 0;
 		} else if(rv > 0){
 			min = guess + 1;
 			guess = (max + min) / 2;
 		} else {
-			max = guess;
+			max = guess - 1;
 			guess = (max + min) / 2;
 		}
 		

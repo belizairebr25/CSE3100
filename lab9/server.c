@@ -166,72 +166,42 @@ typedef struct thread_arg_tag {
     int random_value;
 } thread_arg_t;
 
-
 void * thread_main(void * arg_in)
 {
-    //thread c
-	thread_arg_t *arg = arg_in;
-    int sockfd = arg->sockfd; 
-	
-    gmn_t   gmn;
+    thread_arg_t *arg = arg_in;
+    int sockfd = arg->sockfd;
+    gmn_t gmn;
+    char msg_buf[64];
+    int n, guess;
 
+    signal(SIGPIPE, SIG_IGN);   // a dead client shouldn't kill the whole server
     gmn_init(&gmn, arg->random_value);
 
-    // TODO
-    //  send max value
-    //  repeat the following until guess is correct
-    //      wait for a guess 
-    //      call gmn_check()
-    //      send the result and, if the guess is correct, send the final message
-    //  clean up: close FD and free memory. 
-    //  Do clean up on error. See the demo code.
-	//send max
-	int max = MAX_VALUE;
-	char msg_buf[64]; //for integer + \n
-	int n;
-	n = snprintf(msg_buf, sizeof(msg_buf), "%d\n", max);
-	send_all(sockfd, msg_buf, n);
+    n = snprintf(msg_buf, sizeof msg_buf, "%d\n", gmn_get_max());
+    if (send_all(sockfd, msg_buf, n) != 0)
+        goto cleanup;
 
-	while(1){	
-		//receive guess
-		int s;
-		if(recv_lines(sockfd, msg_buf, sizeof(msg_buf)) != 0){
-			close(sockfd);
-			free(arg);
-			pthread_exit(NULL);
-		}
-		if(sscanf(msg_buf, "%d\n", &s) != 1){
-			close(sockfd);
-			free(arg);
-			pthread_exit(NULL);
-		}
-	
-		int rv = gmn_check(&gmn, s);
-		if(rv == 0){
-			//send final messages
-			if(send_all(sockfd, "0\n", 2) != 0){
-				close(sockfd);
-				free(arg);
-				pthread_exit(NULL);
-			}
+    while (1) {
+        if (recv_lines(sockfd, msg_buf, sizeof msg_buf) != 0)
+            break;
+        if (sscanf(msg_buf, "%d", &guess) != 1)
+            break;
 
-			if(send_str(sockfd, gmn_get_message(&gmn)) != 0){	
-				free(arg);	
-				close(sockfd);
-				pthread_exit(NULL);
-			}
-		} else {
-			//nope
-			n = snprintf(msg_buf, sizeof(msg_buf), "%d\n", rv);
-			if(send_all(sockfd, msg_buf, n)){
-				close(sockfd);
-				free(arg);
-				pthread_exit(NULL);
+        int rv = gmn_check(&gmn, guess);
+        n = snprintf(msg_buf, sizeof msg_buf, "%d\n", rv);
+        if (send_all(sockfd, msg_buf, n) != 0)
+            break;
 
-			}
-		}
-	}
-	pthread_exit(NULL);
+        if (rv == 0) {
+            send_str(sockfd, gmn_get_message(&gmn));
+            break;              // game over
+        }
+    }
+
+cleanup:
+    close(sockfd);
+    free(arg);
+    return NULL;
 }
 
 int create_handler(int new_fd, int r) 
